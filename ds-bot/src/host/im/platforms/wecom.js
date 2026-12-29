@@ -859,6 +859,8 @@ export default {
     void open()
 
     // ---- Real-time typing (the core streams text-delta through the feed) ----
+    // The wire stream object carries only the documented fields (id, finish,
+    // content): held.state is adapter bookkeeping and never goes on the wire.
     // chatKey → { id, text, lastAt, lastLen, timer, closed }. The frames ride
     // the callback's passive req_id (an active aibot_send_msg cannot open a
     // stream), serialize on the same per-req_id queue as every other passive
@@ -890,7 +892,7 @@ export default {
         await serializePassive(reqId, () => request('aibot_respond_msg', body, reqId, { retireOnAmbiguous: true }))
         return false
       }
-      const body = { msgtype: 'stream', stream: { id: held.id, state: 'FINAL', finish: true, content } }
+      const body = { msgtype: 'stream', stream: { id: held.id, finish: true, content } }
       if (body.msgtype !== 'stream') throw new Error('wire msgtype assert failed')
       // The finish frame joins the same per-req_id queue as the typing frames:
       // sent directly it would overtake a queued typing frame (WeCom stream
@@ -934,7 +936,7 @@ export default {
       // it explicitly or WeCom shows the placeholder forever.
       if (held?.state !== 'OPEN' || held.reqId === undefined || stopped || stopping.signal.aborted) return
       if (retiredReqIds.has(held.reqId)) return
-      const body = { msgtype: 'stream', stream: { id: held.id, state: 'FINAL', finish: true, content: STREAM_EMPTY_COPY } }
+      const body = { msgtype: 'stream', stream: { id: held.id, finish: true, content: STREAM_EMPTY_COPY } }
       if (body.msgtype !== 'stream') return
       void serializePassive(held.reqId, () => {
         if (stopped || stopping.signal.aborted || retiredReqIds.has(held.reqId)) return Promise.resolve()
@@ -973,7 +975,7 @@ export default {
       void (async () => {
         try {
           const content = String(text ?? '').trim() === '' ? STREAM_EMPTY_COPY : String(text ?? '')
-          const body = { msgtype: 'stream', stream: { id: held.id, state: 'FINAL', finish: true, content: byteTruncate(content, STREAM_CONTENT_MAX) } }
+          const body = { msgtype: 'stream', stream: { id: held.id, finish: true, content: byteTruncate(content, STREAM_CONTENT_MAX) } }
           if (body.msgtype !== 'stream') throw new Error('wire msgtype assert failed')
           await serializePassive(reqId, () => {
             if (stopped || stopping.signal.aborted || retiredReqIds.has(reqId)) return Promise.resolve()
@@ -1000,7 +1002,7 @@ export default {
       typing.set(chatKey, held)
       void (async () => {
         try {
-          const frame = { msgtype: 'stream', stream: { id: held.id, state: 'OPEN', finish: false, content: STREAM_PLACEHOLDER } }
+          const frame = { msgtype: 'stream', stream: { id: held.id, finish: false, content: STREAM_PLACEHOLDER } }
           if (frame.msgtype !== 'stream') throw new Error('wire msgtype assert failed')
           await serializePassive(reqId, () => request('aibot_respond_msg', frame, reqId, { retireOnAmbiguous: true }))
         } catch {
@@ -1078,7 +1080,7 @@ export default {
               typingThrottled.add(chatKey)
               return Promise.resolve()
             }
-            const body = { msgtype: 'stream', stream: { id: held.id, state: 'TYPING', finish: false, content } }
+            const body = { msgtype: 'stream', stream: { id: held.id, finish: false, content } }
             if (body.msgtype !== 'stream') throw new Error('wire msgtype assert failed')
             return request('aibot_respond_msg', body, reqId, { retireOnAmbiguous: true }).then((result) => {
               sent = true

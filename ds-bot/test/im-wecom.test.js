@@ -2331,6 +2331,7 @@ test('an accepted card submission opens a typing stream and the answer closes it
   const placeholder = await until(() => fake.packets.find(packet => packet.cmd === 'aibot_respond_msg' && packet.body?.msgtype === 'stream' && packet.body.stream?.finish === false))
   assert.ok(placeholder, 'placeholder frame exists')
   assert.equal(placeholder.body.stream.id.startsWith('dsbot_s_'), true)
+  assert.equal('state' in placeholder.body.stream, false, 'the placeholder frame carries no non-standard state field')
   // The answer the core generates streams on the SAME stream id, over the
   // event's req_id, and send() closes that same bubble with the full text.
   handle.onReplyStream('u1', 'The answer is DeepSeek', 'chunk')
@@ -2409,8 +2410,9 @@ test('a new turn after a long answer streams its short answer immediately', asyn
 // ---- W40: lifecycle state machine (per design docs/plans/2026-12-09) ----
 
 // State machine acceptance: the full happy path walks IDLE→OPEN→TYPING→FINAL
-// with the held entry carrying an explicit state label at every step.
-test('stream state machine: happy path walks IDLE→OPEN→TYPING→FINAL with explicit state labels', async (t) => {
+// on the held entry, while the wire frame keeps only the protocol fields the
+// gateway documents (id / finish / content) — no internal state label.
+test('stream state machine: happy path walks IDLE→OPEN→TYPING→FINAL without a wire state field', async (t) => {
   const fake = await fakeWecom()
   const statuses = []
   const handle = wecom.connect(FIELDS, env(fake), { onMessage: () => {}, onAction: () => {}, onStatus: s => statuses.push(s) })
@@ -2422,11 +2424,13 @@ test('stream state machine: happy path walks IDLE→OPEN→TYPING→FINAL with e
   handle.onReplyStream('u1', 'first chunk', 'chunk')
   await until(() => fake.packets.some(packet => packet.body?.msgtype === 'stream' && packet.body.stream?.finish === false))
   const open = fake.packets.find(packet => packet.body?.msgtype === 'stream' && packet.body.stream?.finish === false)
-  assert.equal(open.body.stream.state, 'TYPING', 'the first typing frame enters the TYPING state')
+  assert.equal('state' in open.body.stream, false, 'the typing frame carries no non-standard state field')
+  assert.equal(open.body.stream.content, 'first chunk')
   await handle.send({ key: 'u1', kind: 'direct' }, { text: 'The complete final answer', replyOfSession: 'sess-sm' })
   await until(() => fake.packets.some(packet => packet.body?.stream?.finish === true))
   const fin = fake.packets.find(packet => packet.body?.stream?.finish === true)
-  assert.equal(fin.body.stream.state, 'FINAL', 'the FINAL transition carries its state label')
+  assert.equal('state' in fin.body.stream, false, 'the finish frame carries no non-standard state field')
+  assert.equal(fin.body.stream.content, 'The complete final answer')
 })
 
 // C1/C3: a new inbound message closes the previous turn's stream and resets
